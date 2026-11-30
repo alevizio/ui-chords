@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Looper } from "./looper"
+import type { Direction } from "./theory"
 import type { AudioPorts } from "./synth"
 
 const RATE = 1000
@@ -109,8 +110,14 @@ function fakePorts() {
   return { ports, context }
 }
 
-async function take(looper: Looper, context: { currentTime: number }, at: number[] = [], bars = 1) {
-  await looper.record({ tempo: 120, bars, metronome: false })
+async function take(
+  looper: Looper,
+  context: { currentTime: number },
+  at: number[] = [],
+  bars = 1,
+  { info, dir }: { info?: string; dir?: Direction } = {}
+) {
+  await looper.record({ tempo: 120, bars, metronome: false, info })
   const job = starts[starts.length - 1]
   const seconds = (job.to - job.from) / RATE
   const state = looper.getSnapshot()
@@ -122,7 +129,7 @@ async function take(looper: Looper, context: { currentTime: number }, at: number
     context.currentTime = time
     looper.keyDown(`key:${index}`, 0)
     context.currentTime = time + 0.05
-    looper.keyUp(`key:${index}`)
+    looper.keyUp(`key:${index}`, dir)
   }
   for (const index of at) {
     for (const channel of [0, 1]) {
@@ -207,6 +214,23 @@ describe("the looper's tracks", () => {
     looper.undo()
     expect(peaksOf()).toEqual([[100], [500]])
     expect(looper.getSnapshot().selected).toBe(0)
+  })
+
+  test("a take keeps what it was recorded with and how the joystick colored each key", async () => {
+    const looper = new Looper<string>()
+    const { ports, context } = fakePorts()
+    looper.attach(ports)
+    await take(looper, context, [100], 1, { info: "chords", dir: "up-right" })
+    await take(looper, context, [300], 1, { info: "drums" })
+    looper.select(0)
+    await take(looper, context, [500], 1, { info: "melody", dir: "center" })
+    const tracks = () => looper.getSnapshot().tracks
+    expect(tracks()[0]?.info).toBe("melody")
+    expect(tracks()[0]?.events[0]).not.toHaveProperty("dir")
+    expect(tracks()[1]?.info).toBe("drums")
+    looper.undo()
+    expect(tracks()[0]?.info).toBe("chords")
+    expect(tracks()[0]?.events).toEqual([expect.objectContaining({ degree: 0, dir: "up-right" })])
   })
 
   test("cancelling a re-record keeps the old take", async () => {

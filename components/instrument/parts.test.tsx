@@ -87,13 +87,14 @@ describe("parts and the transport", () => {
     expect(screen.getByText("Press record to lay down your first take.")).toBeTruthy()
   })
 
-  test("the download menu offers audio only once there's a take", async () => {
+  test("the download menu offers audio and sharing only once there's a take", async () => {
     render(<Instrument />)
     const result = await agent.act({ steps: [{ ref: "Download", action: "press" }] })
     expect(result.ok, result.error?.message).toBe(true)
     const audio = await screen.findByRole("menuitem", { name: "Download MP3" })
     expect(audio.getAttribute("aria-disabled")).toBe("true")
     expect(screen.getByRole("menuitem", { name: "Record video" })).toBeTruthy()
+    expect(screen.getByRole("menuitem", { name: "Share to community" }).getAttribute("aria-disabled")).toBe("true")
   })
 
   test("the tempo and loop length stay editable before the first take", async () => {

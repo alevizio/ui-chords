@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { createAgent } from "@ui-sdk/react/agent"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
+import { Looper } from "@/lib/looper"
 import { Instrument } from "./instrument"
 
 const agent = createAgent()
@@ -158,6 +159,28 @@ describe("playing", () => {
     fireEvent.keyDown(dialog, { key: "1", code: "Digit1" })
     fireEvent.keyDown(dialog, { key: "ArrowUp", code: "ArrowUp" })
     expect(playing()).toBe("")
+  })
+
+  test("each key is saved with the first direction the joystick pushed it to", () => {
+    const keyUp = vi.spyOn(Looper.prototype, "keyUp")
+    render(<Instrument />)
+    const key = (type: "keyDown" | "keyUp", code: string) => fireEvent[type](document.body, { key: code, code })
+    key("keyDown", "Digit4")
+    key("keyDown", "ArrowRight")
+    key("keyUp", "ArrowRight")
+    key("keyDown", "ArrowDown")
+    key("keyUp", "Digit4")
+    key("keyDown", "Digit2")
+    key("keyUp", "Digit2")
+    key("keyUp", "ArrowDown")
+    key("keyDown", "Digit1")
+    key("keyUp", "Digit1")
+    expect(keyUp.mock.calls).toEqual([
+      ["key:Digit4", "right"],
+      ["key:Digit2", "down"],
+      ["key:Digit1", "center"],
+    ])
+    keyUp.mockRestore()
   })
 
   test("window blur lets go of held keys", () => {

@@ -1,3 +1,5 @@
+import type { Direction } from "./theory"
+
 const BEATS_PER_BAR = 4
 const COUNT_IN_BEATS = 4
 const MAX_TAKES = 4
@@ -5,7 +7,7 @@ const LOOP_BARS = [2, 4, 8] as const
 
 type LoopBars = (typeof LOOP_BARS)[number]
 
-type KeyEvent = { degree: number; start: number; end: number; continued?: boolean }
+type KeyEvent = { degree: number; start: number; end: number; continued?: boolean; dir?: Direction }
 
 const beatLength = (tempo: number) => 60 / tempo
 

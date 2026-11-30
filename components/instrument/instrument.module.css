@@ -716,6 +716,99 @@
   scale: 0.97;
 }
 
+a.videoButton {
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+}
+
+.videoButton[data-disabled] {
+  opacity: 0.6;
+}
+
+.shareDialog {
+  width: min(400px, calc(100vw - 32px));
+  overflow-y: auto;
+}
+
+.shareForm {
+  display: grid;
+  gap: 12px;
+}
+
+.shareDialog .videoFacts {
+  text-wrap: balance;
+}
+
+.shareField {
+  display: grid;
+  gap: 6px;
+  padding-inline: 4px;
+}
+
+.shareField [data-slot="field-label"] {
+  font-size: 13px;
+  font-weight: 500;
+  color: #6e6e73;
+}
+
+.shareField :is(input, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: rgb(118 118 128 / 0.12);
+  color: #1d1d1f;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  resize: none;
+  transition: box-shadow 160ms ease-out;
+}
+
+.shareField :is(input, textarea)::placeholder {
+  color: #8e8e93;
+}
+
+/* Text fields keep a ring while you type in them, unlike buttons. */
+.shareField :is(input, textarea):focus {
+  background: #fff;
+  box-shadow:
+    inset 0 0 0 1px #0071e3,
+    0 0 0 3px rgb(0 113 227 / 0.2);
+}
+
+.shareSteps {
+  margin: 0;
+  padding-inline: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #6e6e73;
+  text-wrap: pretty;
+}
+
+/* A sideways phone is short, so the name and username share a row and the buttons stay on screen. */
+@media (max-height: 500px) {
+  .shareDialog {
+    width: min(560px, calc(100vw - 32px));
+    padding: 12px;
+  }
+
+  .shareForm {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 12px;
+  }
+
+  .shareForm > * {
+    grid-column: 1 / -1;
+  }
+
+  .shareForm > .shareHalf {
+    grid-column: auto;
+  }
+}
+
 .panelTitle {
   margin: 0;
   font-size: 17px;

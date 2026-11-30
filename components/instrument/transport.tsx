@@ -19,6 +19,7 @@ type TransportProps = {
   onDelete: () => void
   onAdjust: (on: boolean) => void
   onExportAudio: () => Promise<void>
+  onShare: () => void
   onStartVideo: () => void
   onStopVideo: () => void
 }
@@ -44,6 +45,7 @@ function Transport({
   onDelete,
   onAdjust,
   onExportAudio,
+  onShare,
   onStartVideo,
   onStopVideo,
 }: TransportProps) {
@@ -123,7 +125,9 @@ function Transport({
             <StopIcon />
           </Button>
         ) : (
-          <Menu onAction={(value) => (value === "audio" ? onExportAudio() : onStartVideo())}>
+          <Menu
+            onAction={(value) => (value === "audio" ? onExportAudio() : value === "share" ? onShare() : onStartVideo())}
+          >
             <MenuTrigger className={styles.deckKey} aria-label="Download">
               <DownloadIcon />
             </MenuTrigger>
@@ -133,6 +137,9 @@ function Transport({
               </MenuItem>
               <MenuItem value="video" disabled={!videoSupported}>
                 Record video
+              </MenuItem>
+              <MenuItem value="share" disabled={!hasTracks || taking}>
+                Share to community
               </MenuItem>
             </MenuContent>
           </Menu>

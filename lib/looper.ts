@@ -10,15 +10,23 @@ import {
 } from "./loop"
 import { quantizeTake } from "./quantize"
 import type { AudioPorts } from "./synth"
+import type { Direction } from "./theory"
 
 type LoopPhase = "idle" | "stopped" | "starting" | "playing" | "count-in" | "armed" | "recording"
 type Division = 4 | 8 | 16
 
-type TrackState = { muted: boolean; bars: number; duration: number; events: readonly KeyEvent[] }
+// Info is whatever the app tags a take with when it records it, such as the settings it was played with.
+type TrackState<Info = unknown> = {
+  muted: boolean
+  bars: number
+  duration: number
+  events: readonly KeyEvent[]
+  info: Info | undefined
+}
 
-type LooperState = {
+type LooperState<Info = unknown> = {
   phase: LoopPhase
-  tracks: readonly (TrackState | null)[]
+  tracks: readonly (TrackState<Info> | null)[]
   count: number
   selected: number
   tempo: number
@@ -32,9 +40,9 @@ type LooperState = {
   canUndo: boolean
 }
 
-type RecordOptions = { tempo: number; bars: number; metronome: boolean }
+type RecordOptions<Info> = { tempo: number; bars: number; metronome: boolean; info?: Info }
 
-type Take = {
+type Take<Info> = {
   bars: number
   duration: number
   buffer: AudioBuffer | null
@@ -43,9 +51,10 @@ type Take = {
   muted: boolean
   gain: GainNode
   sources: AudioBufferSourceNode[]
+  info: Info | undefined
 }
 
-type Job = {
+type Job<Info> = {
   id: number
   slot: number
   bars: number
@@ -54,21 +63,22 @@ type Job = {
   latency: number
   lead: number
   resume: "idle" | "stopped" | "playing"
-  take: Take | null
-  replaced: Take | null
+  take: Take<Info> | null
+  replaced: Take<Info> | null
   head: Float32Array[] | null
   pre: Float32Array[] | null
   events: KeyEvent[]
   early: number | null
+  info: Info | undefined
 }
 
-type Action =
-  | { kind: "record"; slot: number; replaced: Take | null }
-  | { kind: "delete"; slot: number; take: Take; tempo: number }
+type Action<Info> =
+  | { kind: "record"; slot: number; replaced: Take<Info> | null }
+  | { kind: "delete"; slot: number; take: Take<Info>; tempo: number }
 
 const EMPTY: null[] = Array.from({ length: MAX_TAKES }, () => null)
 
-const IDLE: LooperState = {
+const IDLE: LooperState<never> = {
   phase: "idle",
   tracks: EMPTY,
   count: 0,
@@ -153,17 +163,17 @@ function fade(channels: Float32Array[], edge: "in" | "out") {
   }
 }
 
-class Looper {
+class Looper<Info = unknown> {
   private ports: AudioPorts | null = null
   private node: AudioWorkletNode | null = null
   private ready: Promise<void> | null = null
-  private slots: (Take | null)[] = [...EMPTY]
-  private history: Action[] = []
-  private state: LooperState = IDLE
+  private slots: (Take<Info> | null)[] = [...EMPTY]
+  private history: Action<Info>[] = []
+  private state: LooperState<Info> = IDLE
   private listeners = new Set<() => void>()
   private clicks: { cancel: () => void }[] = []
   private timers: ReturnType<typeof setTimeout>[] = []
-  private job: Job | null = null
+  private job: Job<Info> | null = null
   private held = new Map<string, { degree: number; time: number }>()
   private nextId = 1
   private adjust = false
@@ -198,7 +208,7 @@ class Looper {
     })
   }
 
-  async record(options: RecordOptions) {
+  async record(options: RecordOptions<Info>) {
     const ports = this.ports
     if (!ports) return
     if (this.job) return this.cancel()
@@ -261,6 +271,7 @@ class Looper {
       pre: null,
       events: [],
       early: null,
+      info: options.info,
     }
     this.node!.port.postMessage(
       {
@@ -367,7 +378,7 @@ class Looper {
     this.setState({ selected: action.slot, tracks: this.trackStates(), ...this.cycle() })
   }
 
-  private revive(slot: number, take: Take) {
+  private revive(slot: number, take: Take<Info>) {
     const ports = this.ports
     if (!ports) return
     take.gain = ports.context.createGain()
@@ -411,11 +422,12 @@ class Looper {
     this.held.set(source, { degree, time: this.ports.context.currentTime })
   }
 
-  keyUp(source: string) {
+  // `dir` is how the joystick colored the note, kept so a saved loop can name its chords.
+  keyUp(source: string, dir?: Direction) {
     const press = this.held.get(source)
     this.held.delete(source)
     if (!press || !this.ports || !this.job) return
-    this.capture(this.job, press, this.ports.context.currentTime)
+    this.capture(this.job, { ...press, dir }, this.ports.context.currentTime)
   }
 
   dispose() {
@@ -446,20 +458,21 @@ class Looper {
   }
 
   private cycle() {
-    const takes = this.slots.filter((take): take is Take => !!take?.buffer)
+    const takes = this.slots.filter((take): take is Take<Info> => !!take?.buffer)
     if (takes.length === 0) return {}
     const longest = takes.reduce((a, b) => (b.duration > a.duration ? b : a))
     return { bars: longest.bars, duration: longest.duration }
   }
 
-  private capture(job: Job, press: { degree: number; time: number }, release: number) {
+  private capture(job: Job<Info>, press: { degree: number; time: number; dir?: Direction }, release: number) {
+    const color = press.dir && press.dir !== "center" ? { dir: press.dir } : {}
     const start = press.time + SOUND_LEAD - job.boundary - job.latency
     const end = Math.min(job.duration, release + SOUND_LEAD - job.boundary - job.latency)
     if (start < 0 && start >= -job.lead) {
       // An early press for the downbeat: its attack sits at the very end of the loop.
       job.early = job.early === null ? start : Math.min(job.early, start)
-      job.events.push({ degree: press.degree, start: job.duration + start, end: job.duration })
-      if (end > 0) job.events.push({ degree: press.degree, start: 0, end, continued: true })
+      job.events.push({ degree: press.degree, start: job.duration + start, end: job.duration, ...color })
+      if (end > 0) job.events.push({ degree: press.degree, start: 0, end, continued: true, ...color })
       return
     }
     if (end > 0 && start < job.duration) {
@@ -468,6 +481,7 @@ class Looper {
         start: Math.max(0, start),
         end: Math.max(end, start),
         continued: start < 0,
+        ...color,
       })
     }
   }
@@ -523,7 +537,7 @@ class Looper {
       job.pre = data.pre ?? null
       const gain = context.createGain()
       gain.connect(ports.loop)
-      const take: Take = {
+      const take: Take<Info> = {
         bars: job.bars,
         duration: job.duration,
         buffer: null,
@@ -532,6 +546,7 @@ class Looper {
         muted: false,
         gain,
         sources: [],
+        info: job.info,
       }
       job.take = take
       if (job.replaced) this.retire(job.replaced)
@@ -609,11 +624,11 @@ class Looper {
     return buffer
   }
 
-  private playable(take: Take) {
+  private playable(take: Take<Info>) {
     return this.adjust && take.adjusted ? take.adjusted.buffer : take.buffer
   }
 
-  private adjustTake(take: Take) {
+  private adjustTake(take: Take<Info>) {
     if (!take.buffer || take.adjusted?.division === this.division) return
     const grid = (beatLength(this.state.tempo) * 4) / this.division
     const raw = [take.buffer.getChannelData(0), take.buffer.getChannelData(1)]
@@ -621,7 +636,7 @@ class Looper {
     take.adjusted = { division: this.division, buffer: this.toBuffer(channels), events }
   }
 
-  private startTake(take: Take, at: number) {
+  private startTake(take: Take<Info>, at: number) {
     const buffer = this.playable(take)
     if (!buffer || !this.ports) return
     for (const source of take.sources) halt(source, at)
@@ -667,7 +682,7 @@ class Looper {
     this.slots[slot] = null
   }
 
-  private retire(take: Take) {
+  private retire(take: Take<Info>) {
     const now = this.ports?.context.currentTime ?? 0
     take.gain.gain.setTargetAtTime(0, now, 0.008)
     for (const source of take.sources) halt(source, now + 0.05)
@@ -684,7 +699,7 @@ class Looper {
     return from
   }
 
-  private trackStates(): (TrackState | null)[] {
+  private trackStates(): (TrackState<Info> | null)[] {
     return this.slots.map((take) =>
       take?.buffer && take !== this.job?.replaced
         ? {
@@ -692,6 +707,7 @@ class Looper {
             bars: take.bars,
             duration: take.duration,
             events: this.adjust && take.adjusted ? take.adjusted.events : take.events,
+            info: take.info,
           }
         : null
     )
@@ -750,7 +766,7 @@ class Looper {
     this.timers.push(setTimeout(run, Math.max(0, delay)))
   }
 
-  private setState(patch: Partial<LooperState>) {
+  private setState(patch: Partial<LooperState<Info>>) {
     this.state = {
       ...this.state,
       ...patch,

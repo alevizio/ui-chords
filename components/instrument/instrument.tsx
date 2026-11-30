@@ -36,10 +36,12 @@ import {
 import { ChordKey } from "./chord-key"
 import { MinusIcon, PlusIcon } from "./icons"
 import { Lcd, Meter } from "./lcd"
+import { formatLoopFile, toLoopFile } from "./loop-file"
 import { createSettingsStore } from "./saved-settings"
 import { createVideoConfirm, VideoReadyDialog } from "./video-ready"
 import { DEFAULT_SETTINGS, type Part, type Settings } from "./settings"
 import { RhythmPanel, SoundPanel, TonalityPanel } from "./settings-panels"
+import { ShareDialog, type ShareDetails } from "./share-loop"
 import { Speaker } from "./speaker"
 import { Transport } from "./transport"
 import { VolumeWheel } from "./volume-wheel"
@@ -86,7 +88,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
   const [store] = useState(() => createSettingsStore(initialSettings))
   const settings = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot)
   const [synth] = useState(() => new Synth(initialSettings))
-  const [looper] = useState(() => new Looper())
+  const [looper] = useState(() => new Looper<Settings>())
   const loop = useSyncExternalStore(looper.subscribe, looper.getSnapshot, looper.getServerSnapshot)
   const videoSupported = useSyncExternalStore(noSubscription, canRecordScreen, () => false)
   const [direction, setDirection] = useState<Direction>("center")
@@ -102,6 +104,9 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
     beat: -1,
   })
   const sources = useRef(new Map<string, number>())
+  // How the joystick colored each held key, so a saved loop knows its chords.
+  const steering = useRef(new Map<string, Direction>())
+  const steered = useRef<Direction>("center")
   const previous = useRef<number[] | null>(null)
   const latest = useRef(settings)
   const session = useRef<ScreenRecording | null>(null)
@@ -110,6 +115,15 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
   useEffect(() => {
     latest.current = settings
   })
+  // A held key takes the first direction it's pushed to, so moving on early to the next chord doesn't rename this one.
+  // It's kept in step right away, since a key can go down in the same moment the arrows change.
+  const steer = useCallback((next: Direction) => {
+    steered.current = next
+    for (const [source, dir] of steering.current) {
+      if (dir === "center") steering.current.set(source, next)
+    }
+    setDirection(next)
+  }, [])
   useEffect(() => () => looper.dispose(), [looper])
 
   const update = store.update
@@ -180,6 +194,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
         setLastPad(degree)
       }
       looper.keyDown(source, degree)
+      steering.current.set(source, steered.current)
       sources.current.delete(source)
       sources.current.set(source, degree)
       setHeld([...sources.current.values()])
@@ -189,7 +204,8 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
 
   const release = useCallback(
     (source: string) => {
-      looper.keyUp(source)
+      looper.keyUp(source, steering.current.get(source))
+      steering.current.delete(source)
       if (!sources.current.delete(source)) return
       setHeld([...sources.current.values()])
     },
@@ -208,7 +224,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
   const record = useCallback(async () => {
     await wake()
     const { tempo, bars, metronome } = latest.current
-    await looper.record({ tempo, bars, metronome })
+    await looper.record({ tempo, bars, metronome, info: latest.current })
   }, [looper, wake])
 
   const setPlaying = useCallback(
@@ -220,18 +236,38 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
     [looper, wake]
   )
 
-  const exportAudio = useCallback(async () => {
+  const renderMp3 = useCallback(async () => {
     const takes = looper.buffers()
-    if (takes.length === 0) return
+    if (takes.length === 0) return null
     setProgress(0)
     try {
       const rendered = await renderLoop(takes, looper.getSnapshot().duration, takes[0].buffer.sampleRate)
-      const blob = await encodeMp3(rendered, setProgress)
-      download(blob, `ui-chords-${fileStamp()}.mp3`)
+      return await encodeMp3(rendered, setProgress)
     } finally {
       setProgress(null)
     }
   }, [looper])
+
+  const exportAudio = useCallback(async () => {
+    const blob = await renderMp3()
+    if (blob) download(blob, `ui-chords-${fileStamp()}.mp3`)
+  }, [renderMp3])
+
+  const [sharing, setSharing] = useState(false)
+  const shareLoop = useCallback(
+    async ({ title, by, about }: ShareDetails) => {
+      const { tracks, tempo, adjusted, division } = looper.getSnapshot()
+      const date = new Date().toLocaleDateString("en-CA")
+      const adjust = adjusted && division
+      const file = toLoopFile({ title, by, about, date, tracks, tempo, adjust, settings: latest.current })
+      const blob = await renderMp3()
+      if (!blob) return false
+      download(blob, file.audio)
+      download(new Blob([formatLoopFile(file)], { type: "application/json" }), file.audio.replace(/\.mp3$/, ".json"))
+      return true
+    },
+    [looper, renderMp3]
+  )
 
   const [confirmVideo] = useState(createVideoConfirm)
   const stopVideo = useCallback(async () => {
@@ -404,7 +440,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
       event.ctrlKey ||
       event.altKey ||
       (event.target instanceof Element && event.target.closest(WIDGETS) !== null)
-    const steer = () => setDirection(directionFromArrows([...arrows].map((code) => JOYSTICK_KEYS[code])))
+    const steerArrows = () => steer(directionFromArrows([...arrows].map((code) => JOYSTICK_KEYS[code])))
 
     const down = (event: KeyboardEvent) => {
       if (ignored(event)) return
@@ -417,12 +453,12 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
       if (JOYSTICK_KEYS[event.code]) {
         event.preventDefault()
         arrows.add(event.code)
-        steer()
+        steerArrows()
       }
     }
     const up = (event: KeyboardEvent) => {
       if (chordDegree(event) !== null) release(`key:${event.code}`)
-      if (arrows.delete(event.code)) steer()
+      if (arrows.delete(event.code)) steerArrows()
     }
     const reset = () => {
       for (const source of [...sources.current.keys()]) {
@@ -430,7 +466,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
       }
       if (arrows.size > 0) {
         arrows.clear()
-        steer()
+        steerArrows()
       }
     }
 
@@ -442,7 +478,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
       window.removeEventListener("keyup", up)
       window.removeEventListener("blur", reset)
     }
-  }, [press, release])
+  }, [press, release, steer])
 
   const lastPhase = useRef(loop.phase)
   useEffect(() => {
@@ -567,7 +603,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
               className={styles.joystick}
               aria-label="Joystick"
               value={direction}
-              onValueChange={(next) => setDirection(next)}
+              onValueChange={steer}
             >
               <span className={styles.joystickDots} aria-hidden="true">
                 {DIRECTIONS.filter((value) => value !== "center").map((value, index) => (
@@ -590,6 +626,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
               onDelete={deleteTrack}
               onAdjust={setAdjusted}
               onExportAudio={exportAudio}
+              onShare={() => setSharing(true)}
               onStartVideo={startVideo}
               onStopVideo={() => void stopVideo()}
             />
@@ -624,6 +661,7 @@ function Instrument({ initialSettings = DEFAULT_SETTINGS }: { initialSettings?: 
 
           <VolumeWheel value={settings.volume} onChange={setVolume} />
           <VideoReadyDialog confirm={confirmVideo} />
+          <ShareDialog open={sharing} onOpenChange={setSharing} progress={progress} onSave={shareLoop} />
 
           <p role="status" aria-label="Now playing" className="sr-only">
             {chord ? chord.name : note ? note.pitch : ""}
