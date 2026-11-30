@@ -1407,6 +1407,63 @@ a.videoButton {
   text-decoration: underline;
 }
 
+/* Built like the device's cream keys. */
+.page .communityChip {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #f8f5ef, #f1ece2 35%, #e3ddd1);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    0 0 0 0.5px rgb(0 0 0 / 0.12),
+    0 1px 1px rgb(0 0 0 / 0.12),
+    0 2px 5px rgb(0 0 0 / 0.08);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: #1d1d1f;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 300ms linear(0, 0.0729, 0.2309, 0.4111, 0.579, 0.7187, 0.8259, 0.9026, 0.9541, 0.986, 1.0039, 1.0124, 1.0151, 1.0145, 1.0123, 1.0095, 1.0069, 1.0047, 1.003, 1.0017, 1),
+    box-shadow 200ms ease-out,
+    filter 200ms ease-out;
+}
+
+.page .communityChip:active {
+  transform: translateY(1px);
+  filter: brightness(0.96);
+  box-shadow:
+    inset 0 1px 3px rgb(0 0 0 / 0.1),
+    0 0 0 0.5px rgb(0 0 0 / 0.12);
+  transition-duration: 40ms;
+  transition-timing-function: ease-out;
+}
+
+.communityChip svg {
+  width: 16px;
+  height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .communityChip {
+    transition: none;
+  }
+}
+
+/* Sideways phones and tablets, and short windows, give the device the whole screen, with no room for the chip. */
+@media (hover: none) and (pointer: coarse) and (orientation: landscape), (max-height: 560px) and (max-aspect-ratio: 5/2) {
+  .page .communityChip {
+    display: none;
+  }
+}
+
 .rotateHint {
   display: none;
 }

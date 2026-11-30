@@ -1,4 +1,6 @@
+import Link from "next/link"
 import { Credits } from "@/components/instrument/credits"
+import { LoopIcon } from "@/components/instrument/icons"
 import { Instrument } from "@/components/instrument/instrument"
 import styles from "@/components/instrument/instrument.module.css"
 import { SITE } from "@/lib/site"
@@ -28,6 +30,10 @@ export default function Home() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
       <h1 className="sr-only">ui-chords, a pocket chord instrument for the web</h1>
+      <Link href="/community" className={styles.communityChip}>
+        <LoopIcon />
+        Community loops
+      </Link>
       <Instrument />
       <p className={styles.rotateHint}>
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8">
