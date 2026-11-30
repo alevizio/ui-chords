@@ -13,11 +13,12 @@ describe("credits and how to use", () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
   afterEach(() => vi.useRealTimers())
 
-  test("credits link to HiChord, ui-sdk and nays", () => {
+  test("credits link to HiChord, ui-sdk, nays and the community loops", () => {
     render(<Credits />)
     expect(screen.getByRole("link", { name: "HiChord" }).getAttribute("href")).toBe("https://hichord.shop/")
     expect(screen.getByRole("link", { name: "ui-sdk" }).getAttribute("href")).toBe("https://ui-sdk.dev/")
     expect(screen.getByRole("link", { name: "nays" }).getAttribute("href")).toBe("https://x.com/nays1_")
+    expect(screen.getByRole("link", { name: "Community loops" }).getAttribute("href")).toBe("/community")
   })
 
   test("the guide starts open, shows keycaps, and tucks itself away after ten seconds", () => {

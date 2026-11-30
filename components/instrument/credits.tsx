@@ -2,6 +2,7 @@
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible"
 import { useShortcutHint } from "@ui-sdk/react/shortcuts"
+import Link from "next/link"
 import { useEffect, useState, type ReactNode } from "react"
 import styles from "./instrument.module.css"
 
@@ -71,6 +72,8 @@ function Credits() {
         <a href="https://x.com/nays1_" target="_blank" rel="noopener">
           nays
         </a>
+        <span aria-hidden="true"> · </span>
+        <Link href="/community">Community loops</Link>
         <span aria-hidden="true"> · </span>
         <CollapsibleTrigger className={styles.howTo}>How to use</CollapsibleTrigger>
       </p>
